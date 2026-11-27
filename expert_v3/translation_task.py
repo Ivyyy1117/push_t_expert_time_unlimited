@@ -64,10 +64,26 @@ class TranslationTask:
             if r.reached():return TaskResult(Status.TERMINAL,'success')
             if not r.prepare(True):return TaskResult(Status.TERMINAL,'prepare_failed')
             if r.reached():return TaskResult(Status.TERMINAL,'success')
-            proposal=manager.contacts.choose(r,manager.stagnant)
+            if manager.recovering:
+                from recovery import rotation_ready
+                if manager.recovery_contacts and rotation_ready(r):
+                    manager.recovering=False
+                    manager.recovery_events.append(dict(step=len(r.actions),event='ready',contacts=manager.recovery_contacts))
+                    if manager.state.yaw>2.5:
+                        kind='arc' if manager.state.yaw>60 else 'continuous'
+                        return TaskResult(Status.ROTATE,'position_recovered',fw.Proposal('rotation:'+kind,0.,0.,'rotation'))
+                if manager.recovering:
+                    options=manager.contacts.memory.options(fw.pose(r.env)[3],r.obs['robot0_eef_pos'],r.limit-len(r.actions),r.env.target_xy,r.env.target_yaw)
+                    proposal=options[0] if options else None
+                else:proposal=manager.contacts.choose(r,manager.stagnant)
+            else:proposal=manager.contacts.choose(r,manager.stagnant)
+            if manager.recovering and proposal is None:return TaskResult(Status.TERMINAL,'no_recovery_contact')
             if proposal is None:return TaskResult(Status.TERMINAL,'no_new_contact')
             if proposal.mode=='rotation':return TaskResult(Status.ROTATE,'rotation_requested',proposal)
             result=manager.execute_contact(proposal,lambda:fw.push(r,proposal,manager.contacts.faces))
+            if manager.recovering:
+                manager.recovery_contacts+=1
+                manager.recovery_events.append(dict(step=len(r.actions),event='translation_contact',face=proposal.face))
             if result is not None:return result
         return TaskResult(Status.TERMINAL,'step_cap')
 

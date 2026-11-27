@@ -63,6 +63,7 @@ def one(job):
         (out/'transitions.json').write_text(json.dumps(getattr(r,'v3_transitions',[]),indent=2))
         (out/'contact_reports.json').write_text(json.dumps(getattr(r,'v3_contact_reports',[]),indent=2,default=lambda v:v.tolist() if isinstance(v,np.ndarray) else str(v)))
         success=r.reached()
+        (out/'recovery_events.json').write_text(json.dumps(getattr(r,'v3_recovery_events',[]),indent=2))
         actions=np.asarray(node.actions,np.float64)
         if len(rec.obs)!=len(actions)+1:raise AssertionError('Recorder alignment')
         obs_hash=hashlib.sha256()

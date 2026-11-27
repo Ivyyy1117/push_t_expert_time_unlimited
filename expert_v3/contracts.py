@@ -5,6 +5,7 @@ class Status(str, Enum):
     COMPLETE='complete'
     BLOCKED='blocked'
     ROTATE='rotate'
+    RECOVER='recover'
     TERMINAL='terminal'
 
 @dataclass

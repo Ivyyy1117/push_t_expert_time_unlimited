@@ -10,6 +10,15 @@ class TaskManager:
         self.r=r;self.args=args;self.angle=angle;self.model=model
         self.state=StateEvaluator(r);self.events=[];self.transitions=[]
         self.contacts=None;self.stagnant=0
+        self.recovering=False;self.recovery_contacts=0;self.rotation_response={}
+        self.recovery_events=[]
+    def request_recovery(self,rotation):
+        # Preserve baseline behavior until recovery actually requires a resume.
+        if rotation.recovery_reason or self.rotation_response:
+            self.rotation_response.update(rotation.controller.response)
+        if rotation.recovery_reason:
+            self.recovering=True;self.recovery_contacts=0
+            self.recovery_events.append(dict(step=len(self.r.actions),event='requested',reason=rotation.recovery_reason))
     def execute_contact(self,p,execute):
         r=self.r;q=fw.pose(r.env)[3];t=len(r.actions);iou=float(r.m['iou'])
         clear=execute();end=fw.pose(r.env)[3];elapsed=len(r.actions)-t
@@ -37,8 +46,9 @@ class TaskManager:
             if task=='rotation' and initial:
                 rotation=RotationTask(r,'arc' if self.state.yaw>60.05 else 'continuous',True)
                 result=rotation.run()
+                self.request_recovery(rotation)
                 if result.status==Status.TERMINAL:reason=result.reason;break
-                translation=TranslationTask(r,self.args,rotation,skip_staged=result.status==Status.BLOCKED)
+                translation=TranslationTask(r,self.args,rotation,skip_staged=result.status in (Status.BLOCKED,Status.RECOVER))
                 task='translation';initial=False
             elif task=='translation':
                 if translation is None:translation=TranslationTask(r,self.args)
@@ -48,8 +58,9 @@ class TaskManager:
                     proposal=result.proposal;task='rotation';continue
                 reason=result.reason;break
             else:
-                rot=RotationTask(r,proposal.face.split(':')[1])
+                rot=RotationTask(r,proposal.face.split(':')[1],response=self.rotation_response)
                 result=self.execute_contact(proposal,rot.run)
+                self.request_recovery(rot)
                 if result is not None:reason=result.reason;break
                 task='translation';continue
             reason=result.reason
@@ -66,4 +77,5 @@ def run(r,args,angle,model,rotation_seed=None,goal_deg=2.5):
     if goal_deg!=2.5:raise ValueError('v3 compatibility baseline uses original 2.5 degree rotation goal')
     manager=TaskManager(r,args,angle,model)
     result=manager.run();r.v3_transitions=manager.transitions
+    r.v3_recovery_events=manager.recovery_events
     return result
