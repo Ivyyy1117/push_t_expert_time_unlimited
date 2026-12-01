@@ -37,7 +37,9 @@ class TaskManager:
         if self.stagnant>=6:return TaskResult(Status.TERMINAL,'no_progress_6_contacts')
     def run(self):
         r=self.r;init=r.start();r.expected_initial=init.sig.copy()
-        rec=fw.DemoRecorder();rec.observe(r.obs,r.env,r.m,fw.ok(r.m,r.env));r.recording=rec;r.best_forward=init
+        r.initial_node = init
+        rec = getattr(r, "recorder_factory", fw.DemoRecorder)()
+        rec.observe(r.obs,r.env,r.m,fw.ok(r.m,r.env));r.recording=rec;r.best_forward=init
         rotation=None;translation=None;proposal=None;reason='step_cap'
         task='rotation' if self.state.yaw>=15 else 'translation'
         initial=True

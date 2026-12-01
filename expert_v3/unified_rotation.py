@@ -183,11 +183,8 @@ class UnifiedRotation:
             if err <= self.goal_deg or self._abort or self.attempts >= self.max_attempts:
                 self._finish(self._abort or 'attempt_limit',angle,valid)
                 return np.r_[np.zeros(6),1.]
-            if self.configuration == 'arc':
-                choice = pick_arc_contact(pos,yaw,angle,eef,self._goal(),self.blocked,self.response,env.target_yaw)
-            else:
-                choice = pick_contact(pos,yaw,angle,eef,self._goal(),self.blocked,self.response)
-                if choice is not None: choice = (*choice,{})
+            from rotation_lookahead import pick
+            choice = pick(pos,yaw,angle,eef,self._goal(),self.blocked,self.response,env.target_yaw)
             if choice is None:
                 self._finish('no_feasible_contact',angle,valid)
                 return np.r_[np.zeros(6),1.]

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from dataset import cases, band as original_band
 from contact_planner import load_model
-from forward_expert import Runner, run_forward, wrapped, valid, ok
+from forward_expert import Runner, wrapped, valid, ok
 
 WIDE_BINS=tuple((lo,lo+15) for lo in range(90,180,15))
 
@@ -80,7 +80,7 @@ def run_case(a,out,seed,angle,record_video):
     model=load_model(a.response_model)
     # New environment per case, matching original physics and observation schema.
     video_error=''; video_path=''; video_frames=0; video_replay_steps=0
-    max_steps=a.max_steps; strategy="loop"
+    max_steps=a.max_steps; strategy="v3_lookahead"
     vision=None
     capture=bool(getattr(a,"act_images",False))
     try: env=make_env(record_video or capture,max_steps)
@@ -94,10 +94,12 @@ def run_case(a,out,seed,angle,record_video):
             from vision_data import VisionRecorder
             vision=VisionRecorder(out/"act_demos"/f"seed_{seed}_{angle:+.4f}.hdf5",a.act_cameras,a.act_size)
             r.recorder_factory=lambda:vision
-        init,final,best,win,rec,trial_log,forward_reason=run_forward(r,a,angle,model)
+        from task_manager import run
+        final,rec,trial_log,forward_reason=run(r,a,angle,model)
+        init,best,win=r.initial_node,r.best_forward,final if r.reached() else None
         if abs(np.rad2deg(wrapped(init.q[2]+np.deg2rad(angle))))>.05 or not valid(init.metrics):
             raise RuntimeError(f'Initial reset mismatch for seed {seed}')
-        method='baseline' if win is not None and win.steps<=final.steps else 'forward_loop'
+        method='v3_lookahead'
         if win is not None: result=win
         else: error=forward_reason
         saved=''; stats={}; demo_ok=False
@@ -166,7 +168,7 @@ def main(root):
     group=parser.add_mutually_exclusive_group(); group.add_argument('--fresh',action='store_true'); group.add_argument('--collect',action='store_true')
     group.add_argument('--cases-file',type=Path,help='Run exact seed/angle pairs from an existing cases.csv')
     parser.add_argument('--workers',type=int,default=1,help='Independent spawned simulator processes; start with 2–4')
-    parser.add_argument('--max-steps',type=int,default=1000,help='Protective per-trajectory step cap (default 1000)')
+    parser.add_argument('--max-steps',type=int,default=2000,help='Protective per-trajectory step cap (default 2000)')
     parser.add_argument('--wide-angles',action='store_true',help='Sample only absolute initial yaw errors from 90 to 180 degrees; requires --fresh or --collect')
     parser.add_argument('--per-bin',type=int,default=None); parser.add_argument('--seed',type=int,default=None)
     parser.add_argument('--flush-every',type=int,default=8,help='Write aggregated CSVs every N completed cases, and at the end')
@@ -180,7 +182,7 @@ def main(root):
     parser.add_argument("--act-cameras",nargs="+",default=["birdview","agentview"])
     parser.add_argument("--act-size",type=int,default=224,help="Square RGB resolution")
     a=parser.parse_args(); a.fresh = a.fresh or not (a.collect or a.cases_file); a.rotation_model=str(root/'config/contact_model.json'); a.response_model=str(root/'config/contact_response_model.json')
-    a.strategy='loop'
+    a.strategy='v3_lookahead'
     if a.act_size<64 or a.act_size>512: parser.error("--act-size must be 64–512")
     if len(set(a.act_cameras))!=len(a.act_cameras): parser.error("Duplicate ACT camera")
     if not 100<=a.max_steps<=10000: parser.error("--max-steps must be between 100 and 10000")
@@ -232,7 +234,7 @@ def main(root):
         write_csv(reports/f'{seed}_summary.csv',[row]); write_csv(reports/f'{seed}_corrections.csv',trial_log)
         if len(rows)%a.flush_every==0: flush()
         base=row['baseline_final_iou']; label=f'{base:.3f}' if base!='' else '-'
-        print(f'{seed} {angle:+.2f}° | staged baseline={label} | best={row["best_observed_iou"]:.3f} | success={row["success"]} | steps={row["steps"] or "-"} | {row["method"] or row["error"] or "no successful rollout"} | {row["total_wall_seconds"]:.1f}s | video={row["video_path"] or "-"}',flush=True)
+        print(f'{seed} {angle:+.2f}° | final IoU={label} | best={row["best_observed_iou"]:.3f} | success={row["success"]} | steps={row["steps"] or "-"} | {row["method"] or row["error"] or "no successful rollout"} | {row["total_wall_seconds"]:.1f}s | video={row["video_path"] or "-"}',flush=True)
     batch_start=time.monotonic()
     try:
         for row,trial_log in iter_case_results(a,out,selected,video_seeds): accept(row,trial_log)

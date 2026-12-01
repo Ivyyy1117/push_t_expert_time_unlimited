@@ -1,8 +1,6 @@
-# Push-T Forward Closed-Loop Expert + Visual ACT
+# 多字母推动动作专家与视觉 ACT
 
-本项目在 MuJoCo / robosuite 的 Panda 单臂环境中实现 T 形物体推动、专家示范采集、视觉模仿学习和闭环评估。专家控制器先执行分阶段控制，再根据实际物理反馈进行接触感知的前向闭环修正。不需要物理搜索树、状态回滚或缓存。
-
-ACT 学习策略使用相机图像和机器人本体状态，预测未来一段七维 OSC 动作。训练使用专家轨迹；测试时只依赖当前图像和机器人状态，不调用专家控制器，不输入 T 块真值位姿或 IoU。
+T、S、A、R 共用 expert_v3 的旋转选点与末端微调。
 
 ## 1. 环境
 
@@ -16,13 +14,18 @@ python -c "import torch, torchvision, h5py; print(torch.__version__, torch.cuda.
 
 如果使用 Linux 无显示器环境，可按原 MuJoCo 环境的配置选择 `MUJOCO_GL=egl`（GPU 渲染）或 `MUJOCO_GL=osmesa`（CPU 渲染，系统需安装相应库）。Windows / macOS 或已有正常录像的环境无需盲目修改。ACT 默认使用 CUDA（如果可用），否则使用 CPU。
 
-## 2. 专家算法与任务定义
+## 2. 动作专家
 
-- 20 Hz 控制频率；动作是 3 维 OSC 位置增量、3 维旋转增量和 1 维夹爪命令，均在 [-1,1] 范围内，不是关节目标。
-- 任务成功：T 块直立且在桌面上，轮廓 IoU ≥ 0.85。默认连续 10 步满足条件，末端高度 ≥ 0.895 m 后结束。
-- 默认 1000 步为防止死循环的保护上限，不是任务规定的完成时间。
-- 分阶段控制首先处理初始旋转与主要平移；不能继续时安全交接给前向闭环模块。后者根据当前位姿进行接触候选选择、最多四次接触的数学前瞻、单次真实执行与局部响应更新，直到成功或达到保护退出条件。
-- 专家只保存真实稳定成功的连续轨迹；失败保留诊断日志。接触模型的在线更新限于当前任务，不修改标定文件。
+四种字母使用各自几何与标定模型。初始角度误差达到 15° 时优先旋转。旋转选点考虑下一次换点的空间，平移接近目标时按一步后的预计重合度微调。每场默认上限 2000 步。
+
+在项目根目录、已激活的 Swin 环境中运行。单场输出目录和批量输出目录请使用新路径。
+
+```powershell
+python expert_v3/run_expert.py --shape T --seed 10223 --angle -180 --output results/test_T
+python expert_v3/benchmark_full.py --shapes T S A R --workers 4 --output results/evaluation
+```
+
+[当前四字母逐场结果](expert_v3/results/current/summary.csv) · [控制器模块](expert_v3/README.md)
 
 ## 3. 采集视觉 ACT 数据（先小规模跑通）
 
@@ -128,6 +131,8 @@ push_t_expert/
 ├── requirements.txt
 ├── requirements-act.txt
 ├── README.md
+├── expert_v3/                # 四字母统一动作专家和当前逐场结果
+├── A/, R/, S/                # 每个字母的几何与实测标定
 ├── config/                   # 原两份标定参数
 ├── act/
 │   ├── __init__.py
@@ -145,7 +150,3 @@ python collect_expert.py --collect --per-bin 100 --workers 4 --no-video
 ```
 
 `--fresh` 标记评估候选；`--collect` 标记训练候选，训练 loader 只接受后者。原有 `--max-steps`、`--seed`、`--cases-file`、`--output`、`--plan-only` 等参数继续可用。MP4 使用单进程，视觉 HDF5 与多进程可结合，但应根据渲染资源测试。
-
-## 9. 验证范围
-
-原前向闭环专家在此前真实 90–180° 实验中成功 23/24（95.8%），但这是专家成绩，**不是 ACT 成绩**。本项目的新增视觉采集、模型与评估逻辑通过了合成数据记录/时间对齐/划分/padding 测试、CPU 反向传播、完整一轮训练保存和模拟环境闭环评估。当前开发环境未安装 MuJoCo / robosuite，故真实相机采集、CUDA 性能及真实 ACT 成功率仍需在原项目环境验证。此项目仅包含 Push-T 任务；课程必做的 Lift 环境、示范与 ACT 训练需单独完成。
